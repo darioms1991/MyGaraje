@@ -675,6 +675,7 @@
     var SUPABASE_URL = "https://vjctsioanntwucbzeuww.supabase.co";
     var SUPABASE_ANON_KEY = "sb_publishable_mea3eVUQI8-AnAWXVdxjOQ_5KwoTNWb";
     var BUCKET_NAME = "garaje-archivos";
+    var VAPID_PUBLIC_KEY = "BLG6D9egYv3EZwmNv8jQRfDSxPSOTwQb4aV303BKX4QsjzyJq0p_-Qh688j1iSAzmK61ET1G_saRBgnLyRbbau0";
 
     var sb = null;
     var state = {
@@ -1043,6 +1044,7 @@
         if (eRes.error) throw eRes.error;
         state.vehicles = vRes.data || [];
         state.expenses = eRes.data || [];
+        await refreshPushState();
         await signPhotos();
       } catch (err) {
         alert("Error al cargar datos de la nube: " + (err.message || err));
@@ -1407,6 +1409,116 @@
       render();
     }
 
+    function pushSupported() {
+      return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    }
+
+    function isStandalone() {
+      return window.navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    }
+
+    function urlBase64ToUint8Array(b64) {
+      var pad = "=".repeat((4 - b64.length % 4) % 4);
+      var raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+      var out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    }
+
+    async function refreshPushState() {
+      var p = { supported: pushSupported(), standalone: isStandalone(), permission: "default", subscribed: false };
+      try {
+        if (p.supported) {
+          p.permission = Notification.permission;
+          var reg = await navigator.serviceWorker.getRegistration();
+          if (reg) {
+            var sub = await reg.pushManager.getSubscription();
+            p.subscribed = Boolean(sub);
+          }
+        }
+      } catch (e) { console.warn("Estado de notificaciones:", e); }
+      state.push = p;
+    }
+
+    async function enablePush() {
+      if (state.pushBusy) return;
+      if (!VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY.indexOf("PEGA_AQUI") === 0) {
+        alert("Falta la clave p\u00fablica de avisos (VAPID_PUBLIC_KEY) en el c\u00f3digo.");
+        return;
+      }
+      state.pushBusy = true;
+      try {
+        var perm = await Notification.requestPermission();
+        if (perm !== "granted") return;
+        var reg = await navigator.serviceWorker.ready;
+        var sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
+        }
+        var j = sub.toJSON();
+        var res = await sb.from("push_suscripciones").upsert({
+          user_id: state.session.user.id,
+          endpoint: j.endpoint,
+          p256dh: j.keys.p256dh,
+          auth: j.keys.auth,
+          user_agent: (navigator.userAgent || "").slice(0, 200)
+        }, { onConflict: "user_id,endpoint" });
+        if (res.error) throw res.error;
+        await reg.showNotification("Avisos activados", { body: "Te avisaremos de los vencimientos en este dispositivo.", icon: "icon-192.png", badge: "icon-192.png" });
+      } catch (err) {
+        alert("No se pudieron activar los avisos: " + (err.message || err));
+      } finally {
+        state.pushBusy = false;
+        await refreshPushState();
+        render();
+      }
+    }
+
+    async function disablePush() {
+      if (state.pushBusy) return;
+      state.pushBusy = true;
+      try {
+        var reg = await navigator.serviceWorker.getRegistration();
+        var sub = reg ? await reg.pushManager.getSubscription() : null;
+        if (sub) {
+          var del = await sb.from("push_suscripciones").delete().eq("endpoint", sub.endpoint);
+          if (del.error) throw del.error;
+          await sub.unsubscribe();
+        }
+      } catch (err) {
+        alert("No se pudieron desactivar los avisos: " + (err.message || err));
+      } finally {
+        state.pushBusy = false;
+        await refreshPushState();
+        render();
+      }
+    }
+
+    function renderPushCard() {
+      var p = state.push;
+      if (!p) return "";
+      var msg = "";
+      var btn = "";
+      if (!p.supported) {
+        msg = "Este navegador no admite notificaciones.";
+      } else if (!p.standalone) {
+        msg = "Para recibir avisos en el m\u00f3vil, abre la app desde el icono de la pantalla de inicio.";
+      } else if (p.permission === "denied") {
+        msg = "Las notificaciones est\u00e1n bloqueadas. Act\u00edvalas en Ajustes \u2192 Notificaciones \u2192 Mi Garaje.";
+      } else if (p.subscribed && p.permission === "granted") {
+        msg = "Avisos activados en este dispositivo.";
+        btn = '<button type="button" class="btn-secondary" onclick="disablePush()">Desactivar avisos</button>';
+      } else {
+        msg = "Activa las notificaciones para que te avisemos de seguro, impuesto e ITV aunque la app est\u00e9 cerrada.";
+        btn = '<button type="button" class="btn-primary" onclick="enablePush()">Activar avisos</button>';
+      }
+      return '<div class="card">' +
+        '<div style="font-size:15px; font-weight:700; margin-bottom:4px;">Avisos en el m\u00f3vil</div>' +
+        '<div style="font-size:13px; color:var(--text-sec); line-height:1.45;' + (btn ? ' margin-bottom:12px;' : '') + '">' + msg + '</div>' +
+        btn +
+      '</div>';
+    }
+
     function renderConfigMissing() {
       return '' +
         '<div class="navbar"><div class="navbar-inner"><div class="nav-title">Mi Garaje</div></div></div>' +
@@ -1538,6 +1650,7 @@
           html += '</div>';
         }
 
+        html += renderPushCard();
         html += '<div class="section-label">Tus veh\u00edculos</div>';
 
         for (var i = 0; i < state.vehicles.length; i++) {
