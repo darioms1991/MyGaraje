@@ -663,6 +663,13 @@
     .msg-error { background: rgba(255, 69, 58, 0.15); border-color: rgba(255, 69, 58, 0.45); color: #FF6961; }
     .msg-ok { background: rgba(48, 209, 88, 0.15); border-color: rgba(48, 209, 88, 0.45); color: #30D158; }
   }
+  .nav-right { display: flex; align-items: center; gap: 2px; }
+    .bell-btn { background: none; border: none; color: var(--blue); padding: 6px 8px; cursor: pointer; display: inline-flex; align-items: center; }
+    .sheet-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); z-index: 90; display: flex; align-items: flex-end; justify-content: center; padding: 0 12px calc(12px + env(safe-area-inset-bottom)); }
+    .sheet { width: 100%; max-width: 560px; background: var(--card); border-radius: 18px; padding: 18px; }
+    .sheet-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+    .sheet-msg { font-size: 14px; color: var(--text-sec); line-height: 1.45; margin-bottom: 14px; }
+    .sheet-close { width: 100%; background: none; border: none; color: var(--blue); font-size: 15px; font-weight: 600; padding: 12px; margin-top: 4px; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -1494,9 +1501,27 @@
       }
     }
 
-    function renderPushCard() {
+    function togglePushPanel(open) {
+      state.pushPanel = open;
+      render();
+    }
+
+    function renderBellButton() {
       var p = state.push;
-      if (!p) return "";
+      var on = Boolean(p && p.supported && p.standalone && p.subscribed && p.permission === "granted");
+      var off = !p || !p.supported || p.permission === "denied";
+      var paths = off
+        ? '<path d="M13.73 21a2 2 0 01-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0118 8"/><path d="M6.26 6.26A5.86 5.86 0 006 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 00-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/>'
+        : '<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>';
+      return '<button type="button" class="bell-btn" aria-label="Avisos en el m\u00f3vil" onclick="togglePushPanel(true)"' + (off ? ' style="color:var(--text-sec);"' : '') + '>' +
+        '<svg width="22" height="22" viewBox="0 0 24 24" fill="' + (on ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>' +
+      '</button>';
+    }
+
+    function renderPushPanel() {
+      if (!state.pushPanel) return "";
+      var p = state.push || {};
+      var dis = state.pushBusy ? " disabled" : "";
       var msg = "";
       var btn = "";
       if (!p.supported) {
@@ -1507,15 +1532,18 @@
         msg = "Las notificaciones est\u00e1n bloqueadas. Act\u00edvalas en Ajustes \u2192 Notificaciones \u2192 Mi Garaje.";
       } else if (p.subscribed && p.permission === "granted") {
         msg = "Avisos activados en este dispositivo.";
-        btn = '<button type="button" class="btn-secondary" onclick="disablePush()">Desactivar avisos</button>';
+        btn = '<button type="button" class="btn-secondary"' + dis + ' onclick="disablePush()">Desactivar avisos</button>';
       } else {
         msg = "Activa las notificaciones para que te avisemos de seguro, impuesto e ITV aunque la app est\u00e9 cerrada.";
-        btn = '<button type="button" class="btn-primary" onclick="enablePush()">Activar avisos</button>';
+        btn = '<button type="button" class="btn-primary"' + dis + ' onclick="enablePush()">Activar avisos</button>';
       }
-      return '<div class="card">' +
-        '<div style="font-size:15px; font-weight:700; margin-bottom:4px;">Avisos en el m\u00f3vil</div>' +
-        '<div style="font-size:13px; color:var(--text-sec); line-height:1.45;' + (btn ? ' margin-bottom:12px;' : '') + '">' + msg + '</div>' +
-        btn +
+      return '<div class="sheet-overlay" onclick="togglePushPanel(false)">' +
+        '<div class="sheet" onclick="event.stopPropagation()">' +
+          '<div class="sheet-title">Avisos en el m\u00f3vil</div>' +
+          '<div class="sheet-msg">' + msg + '</div>' +
+          btn +
+          '<button type="button" class="sheet-close" onclick="togglePushPanel(false)">Cerrar</button>' +
+        '</div>' +
       '</div>';
     }
 
@@ -1596,7 +1624,7 @@
         '<div class="navbar"><div class="navbar-inner">' +
           '<button class="nav-btn danger" onclick="handleLogout()">Salir</button>' +
           '<div class="nav-title">Mi Garaje</div>' +
-          '<button class="nav-btn right" onclick="openVehicleForm(null)">+ Veh\u00edculo</button>' +
+          '<div class="nav-right">' + renderBellButton() + '<button class="nav-btn right" onclick="openVehicleForm(null)">+ Veh\u00edculo</button></div>' +
         '</div></div>' +
         '<div class="container">' +
           '<h1 class="large-title">Mi Garaje</h1>';
@@ -1650,7 +1678,7 @@
           html += '</div>';
         }
 
-        html += renderPushCard();
+        
         html += '<div class="section-label">Tus veh\u00edculos</div>';
 
         for (var i = 0; i < state.vehicles.length; i++) {
@@ -2062,7 +2090,7 @@
       else if (state.view === "expenseForm") screen = renderExpenseForm();
       else screen = renderList();
 
-      root.innerHTML = screen + renderViewerModal();
+      root.innerHTML = screen + renderViewerModal() + renderPushPanel();
     }
 
     async function initApp() {
