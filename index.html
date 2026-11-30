@@ -670,6 +670,9 @@
     .sheet-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
     .sheet-msg { font-size: 14px; color: var(--text-sec); line-height: 1.45; margin-bottom: 14px; }
     .sheet-close { width: 100%; background: none; border: none; color: var(--blue); font-size: 15px; font-weight: 600; padding: 12px; margin-top: 4px; cursor: pointer; }
+  .vehicle-card { position: relative; }
+    .vehicle-total { margin-right: 30px; }
+    .dots-btn { position: absolute; top: 16px; right: 2px; width: 34px; height: 62px; background: none; border: none; color: var(--text-sec); cursor: pointer; display: flex; align-items: center; justify-content: center; }
   </style>
 </head>
 <body>
@@ -683,6 +686,7 @@
     var SUPABASE_ANON_KEY = "sb_publishable_mea3eVUQI8-AnAWXVdxjOQ_5KwoTNWb";
     var BUCKET_NAME = "garaje-archivos";
     var VAPID_PUBLIC_KEY = "BLG6D9egYv3EZwmNv8jQRfDSxPSOTwQb4aV303BKX4QsjzyJq0p_-Qh688j1iSAzmK61ET1G_saRBgnLyRbbau0";
+
     var sb = null;
     var state = {
       session: null,
@@ -1243,8 +1247,15 @@
       }
     }
 
-    async function deleteVehicle(vehicleId) {
-      if (!confirm("\u00bfEliminar este veh\u00edculo y todos sus gastos asociados? Esta acci\u00f3n no se puede deshacer.")) return;
+    function deleteVehicle(vehicleId) {
+      state.vehicleMenuId = null;
+      state.confirmDeleteId = vehicleId;
+      render();
+    }
+
+    async function performDeleteVehicle(vehicleId) {
+      state.confirmDeleteId = null;
+      
       state.saving = true;
       render();
       try {
@@ -1510,6 +1521,60 @@
       return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[kind] + '</svg>';
     }
 
+    function openVehicleMenu(id) {
+      state.vehicleMenuId = id;
+      render();
+    }
+
+    function closeVehicleMenu() {
+      state.vehicleMenuId = null;
+      render();
+    }
+
+    function editFromMenu(id) {
+      state.vehicleMenuId = null;
+      openVehicleForm(id);
+    }
+
+    function cancelDeleteVehicle() {
+      state.confirmDeleteId = null;
+      render();
+    }
+
+    function renderVehicleMenu() {
+      var v = state.vehicleMenuId && state.vehicles.find(function(x) { return x.id === state.vehicleMenuId; });
+      if (!v) return "";
+      return '<div class="sheet-overlay" onclick="closeVehicleMenu()">' +
+        '<div class="sheet" onclick="event.stopPropagation()">' +
+          '<div class="sheet-title">' + esc(v.nombre) + '</div>' +
+          '<div class="sheet-msg">' + (v.matricula ? esc(v.matricula) : "Sin matr\u00edcula") + '</div>' +
+          '<button type="button" class="btn-secondary" onclick="editFromMenu(\'' + v.id + '\')">Editar veh\u00edculo</button>' +
+          '<button type="button" class="btn-danger-soft" onclick="deleteVehicle(\'' + v.id + '\')">Eliminar veh\u00edculo</button>' +
+          '<button type="button" class="sheet-close" onclick="closeVehicleMenu()">Cerrar</button>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function renderDeleteConfirm() {
+      var v = state.confirmDeleteId && state.vehicles.find(function(x) { return x.id === state.confirmDeleteId; });
+      if (!v) return "";
+      var gastos = state.expenses.filter(function(x) { return x.vehiculo_id === v.id; });
+      var n = gastos.length;
+      var f = gastos.filter(function(x) { return x.factura_url; }).length;
+      var resumen = n === 0
+        ? "No tiene gastos registrados."
+        : "Tambi\u00e9n se eliminar\u00e1n " + n + (n === 1 ? " gasto" : " gastos") + (f ? " y " + f + (f === 1 ? " factura adjunta" : " facturas adjuntas") : "") + ".";
+      var dis = state.saving ? " disabled" : "";
+      return '<div class="sheet-overlay" style="z-index:95;" onclick="cancelDeleteVehicle()">' +
+        '<div class="sheet" onclick="event.stopPropagation()">' +
+          '<div class="sheet-title">\u00bfEliminar ' + esc(v.nombre) + '?</div>' +
+          '<div class="sheet-msg">' + resumen + ' Esta acci\u00f3n no se puede deshacer.</div>' +
+          '<button type="button" class="btn-primary"' + dis + ' onclick="cancelDeleteVehicle()">Cancelar</button>' +
+          '<button type="button" class="btn-danger-soft"' + dis + ' onclick="performDeleteVehicle(\'' + v.id + '\')">Eliminar definitivamente</button>' +
+        '</div>' +
+      '</div>';
+    }
+
     function togglePushPanel(open) {
       state.pushPanel = open;
       render();
@@ -1724,6 +1789,7 @@
                   '<div class="vehicle-name">' + esc(v.nombre) + '</div>' +
                   (v.matricula ? '<span class="plate-badge">' + esc(v.matricula) + '</span>' : '<span style="font-size:13px;color:var(--text-sec);">Sin matr\u00edcula</span>') +
                 '</div>' +
+                '<button type="button" class="dots-btn" aria-label="Opciones del veh\u00edculo" onclick="event.stopPropagation(); openVehicleMenu(\'' + v.id + '\')"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>' +
                 '<div class="vehicle-total">' +
                   '<div class="vehicle-total-amount">' + formatMoney(grandTotal) + '</div>' +
                   '<div class="vehicle-total-sub">' + vExpenses.length + (vExpenses.length === 1 ? ' gasto' : ' gastos') + '</div>' +
@@ -2099,7 +2165,7 @@
       else if (state.view === "expenseForm") screen = renderExpenseForm();
       else screen = renderList();
 
-      root.innerHTML = screen + renderViewerModal() + renderPushPanel();
+      root.innerHTML = screen + renderViewerModal() + renderPushPanel() + renderVehicleMenu() + renderDeleteConfirm();
     }
 
     async function initApp() {
