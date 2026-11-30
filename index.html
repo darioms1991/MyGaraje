@@ -702,6 +702,9 @@
       editingVehicleId: null,
       editingExpenseId: null,
       categoryFilter: "Todas",
+      yearFilter: "Todos",
+      searchQuery: "",
+      expenseLimit: 20,
       vehicleDraft: null,
       tempPhotoFile: null,
       tempPhotoPreview: "",
@@ -1804,15 +1807,59 @@
       return html;
     }
 
+    var EXPENSE_PAGE_SIZE = 20;
+
+    function normalizeText(t) {
+      return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    }
+
+    function showMoreExpenses() {
+      state.expenseLimit += EXPENSE_PAGE_SIZE;
+      render();
+    }
+
+    function setYearFilter(val) {
+      state.yearFilter = val;
+      state.expenseLimit = EXPENSE_PAGE_SIZE;
+      render();
+    }
+
+    function onExpenseSearch(el) {
+      state.searchQuery = el.value;
+      state.expenseLimit = EXPENSE_PAGE_SIZE;
+      render();
+    }
+
+    function renderExpenseFilters(allExp) {
+      if (allExp.length < 8 && !state.searchQuery && state.yearFilter === "Todos") return "";
+      var years = {};
+      allExp.forEach(function(e) {
+        var y = String(e.fecha || "").slice(0, 4);
+        if (/^\d{4}$/.test(y)) years[y] = true;
+      });
+      if (state.yearFilter !== "Todos") years[state.yearFilter] = true;
+      var opts = '<option value="Todos">Todos los a\u00f1os</option>' + Object.keys(years).sort().reverse().map(function(y) {
+        return '<option value="' + y + '"' + (state.yearFilter === y ? " selected" : "") + '>' + y + '</option>';
+      }).join("");
+      return '<div style="display:flex; gap:8px; margin-bottom:10px;">' +
+        '<input id="exp-search" type="search" class="form-input" style="flex:1; min-width:0;" placeholder="Buscar por concepto o notas" value="' + esc(state.searchQuery) + '" oninput="onExpenseSearch(this)" autocomplete="off">' +
+        '<select class="form-select" style="width:auto; max-width:42%;" onchange="setYearFilter(this.value)">' + opts + '</select>' +
+      '</div>';
+    }
+
     function openDetail(vehicleId) {
       state.selectedVehicleId = vehicleId;
       state.categoryFilter = "Todas";
+      state.yearFilter = "Todos";
+      state.searchQuery = "";
+      state.expenseLimit = EXPENSE_PAGE_SIZE;
       state.view = "detail";
       render();
     }
 
     function setCategoryFilter(cat) {
       state.categoryFilter = cat;
+      state.expenseLimit = EXPENSE_PAGE_SIZE;
       render();
     }
 
@@ -1824,9 +1871,17 @@
       }
 
       var allExp = state.expenses.filter(function(e) { return e.vehiculo_id === v.id; });
-      var filteredExp = state.categoryFilter === "Todas"
-        ? allExp
-        : allExp.filter(function(e) { return e.categoria === state.categoryFilter; });
+      var filteredExp = allExp.filter(function(e) {
+        if (state.categoryFilter !== "Todas" && e.categoria !== state.categoryFilter) return false;
+        if (state.yearFilter !== "Todos" && String(e.fecha || "").slice(0, 4) !== state.yearFilter) return false;
+        if (state.searchQuery) {
+          var q = normalizeText(state.searchQuery);
+          if (normalizeText(e.concepto).indexOf(q) === -1 && normalizeText(e.notas).indexOf(q) === -1) return false;
+        }
+        return true;
+      });
+      var shownCount = Math.min(filteredExp.length, state.expenseLimit);
+      var visibleExp = filteredExp.slice(0, shownCount);
 
       var fixedTotal = parseDecimal(v.seguro_importe) + parseDecimal(v.impuesto_importe);
       var varTotal = allExp.reduce(function(sum, e) { return sum + parseDecimal(e.importe); }, 0);
@@ -1905,6 +1960,7 @@
             '<button class="cal-btn" style="font-size:13px; padding:6px 12px;" onclick="openExpenseForm(null)">+ A\u00f1adir gasto</button>' +
           '</div>' +
 
+          renderExpenseFilters(allExp) +
           '<div class="chips">' +
             '<button class="chip ' + (state.categoryFilter === "Todas" ? "active" : "") + '" onclick="setCategoryFilter(\'Todas\')">Todas</button>';
 
@@ -1913,13 +1969,13 @@
         html += '<button class="chip ' + (state.categoryFilter === cat ? "active" : "") + '" onclick="setCategoryFilter(\'' + cat + '\')">' + cat + '</button>';
       }
 
-      html += '</div><div class="card">';
+      html += '</div><div class="card" id="exp-list">';
 
       if (filteredExp.length === 0) {
-        html += '<div style="text-align:center; padding:24px 10px; color:var(--text-sec); font-size:14px;">No hay gastos registrados en esta categor\u00eda.</div>';
+        html += '<div style="text-align:center; padding:24px 10px; color:var(--text-sec); font-size:14px;">' + ((state.searchQuery || state.yearFilter !== "Todos") ? "No hay gastos que coincidan con la b\u00fasqueda." : "No hay gastos registrados en esta categor\u00eda.") + '</div>';
       } else {
-        for (var k = 0; k < filteredExp.length; k++) {
-          var exp = filteredExp[k];
+        for (var k = 0; k < visibleExp.length; k++) {
+          var exp = visibleExp[k];
           var meta = formatDateES(exp.fecha) + " &middot; " + esc(exp.categoria);
           if (exp.km) meta += " &middot; " + Number(exp.km).toLocaleString("es-ES") + " km";
 
@@ -1943,6 +1999,13 @@
         }
       }
 
+      if (filteredExp.length > EXPENSE_PAGE_SIZE) {
+        var rest = filteredExp.length - shownCount;
+        html += '<div style="text-align:center; padding-top:14px;">' +
+          '<div class="expense-sub" style="margin-bottom:10px;">Mostrando ' + shownCount + ' de ' + filteredExp.length + '</div>' +
+          (rest > 0 ? '<button type="button" class="btn-secondary" onclick="showMoreExpenses()">Mostrar ' + (rest > EXPENSE_PAGE_SIZE ? EXPENSE_PAGE_SIZE + " m\u00e1s" : (rest === 1 ? "el restante" : "los " + rest + " restantes")) + '</button>' : '') +
+        '</div>';
+      }
       html += '</div></div>';
       return html;
     }
@@ -2165,6 +2228,17 @@
       else if (state.view === "expenseForm") screen = renderExpenseForm();
       else screen = renderList();
 
+      var active = document.activeElement;
+      if (active && active.id === "exp-search" && state.view === "detail") {
+        var tmp = document.createElement("div");
+        tmp.innerHTML = screen;
+        var newList = tmp.querySelector("#exp-list");
+        var oldList = document.getElementById("exp-list");
+        if (newList && oldList) {
+          oldList.innerHTML = newList.innerHTML;
+          return;
+        }
+      }
       root.innerHTML = screen + renderViewerModal() + renderPushPanel() + renderVehicleMenu() + renderDeleteConfirm();
     }
 
