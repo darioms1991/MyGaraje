@@ -1991,7 +1991,7 @@
               '<div style="min-width:0; flex:1;">' +
                 '<div class="expense-title">' + esc(exp.concepto) + '</div>' +
                 '<div class="expense-sub">' + meta + '</div>' +
-                (exp.notas ? '<div class="expense-sub" style="margin-top:2px;">' + esc(exp.notas) + '</div>' : '') +
+                (exp.notas ? '<div class="expense-sub" style="margin-top:2px; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">' + esc(exp.notas) + '</div>' : '') +
                 invBtn +
               '</div>' +
               '<div style="font-size:16px; font-weight:700; white-space:nowrap;">' + formatMoney(exp.importe) + '</div>' +
@@ -2173,7 +2173,7 @@
               '</div>' +
               '<div class="form-group">' +
                 '<label class="form-label">Notas (taller, detalles...)</label>' +
-                '<input name="notas" type="text" class="form-input" placeholder="Opcional" value="' + esc(d.notas) + '">' +
+                '<textarea name="notas" class="form-input" rows="4" placeholder="Opcional" style="resize:vertical; min-height:96px; line-height:1.4;">' + esc(d.notas) + '</textarea>' +
               '</div>' +
               '<div class="form-group" style="margin-bottom:0;">' +
                 '<label class="form-label">Adjuntar factura o ticket</label>' +
