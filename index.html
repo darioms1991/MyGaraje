@@ -677,6 +677,15 @@
     .filters-row .form-input:focus, .filters-row .form-select:focus { border-color: var(--blue); }
     .filters-row .form-select { padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238E8E93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
     .filters-row input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+  .fixed-card { padding: 0; }
+    .fixed-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: none; border: none; color: var(--text); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; padding: 14px 16px; cursor: pointer; text-align: left; }
+    .fixed-head-title { color: var(--text-sec); }
+    .fixed-chev { color: var(--text-sec); transition: transform 0.2s ease; flex-shrink: 0; }
+    .fixed-chev.open { transform: rotate(180deg); }
+    .fixed-body { padding: 0 16px 16px; }
+    .fixed-summary { padding: 0 16px 14px; font-size: 14px; color: var(--text); }
+    .fixed-alerts { padding: 0 16px 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .fixed-summary + .fixed-alerts { margin-top: -6px; }
   </style>
 </head>
 <body>
@@ -707,6 +716,7 @@
       editingExpenseId: null,
       categoryFilter: "Todas",
       yearFilter: "Todos",
+      fixedOpen: null,
       searchQuery: "",
       expenseLimit: 20,
       vehicleDraft: null,
@@ -1860,11 +1870,47 @@
       '</div>';
     }
 
+    function toggleFixed(currentlyOpen) {
+      state.fixedOpen = !currentlyOpen;
+      render();
+    }
+
+    function renderFixedSection(v, rowsHtml) {
+      var alerts = getVehicleAlerts(v);
+      var open = state.fixedOpen === null ? alerts.length > 0 : state.fixedOpen;
+      var summary = "";
+      if (!open) {
+        var parts = [];
+        [["Seguro", v.seguro_fecha, true], ["Impuesto", v.impuesto_fecha, true], ["ITV", v.itv_fecha, false]].forEach(function(it) {
+          if (!it[1]) return;
+          var p = it[1].split("-");
+          if (p.length !== 3) return;
+          parts.push(it[0] + " " + (it[2] ? p[2] + "/" + p[1] : p[2] + "/" + p[1] + "/" + p[0]));
+        });
+        summary = '<div class="fixed-summary">' + (parts.length ? esc(parts.join(" · ")) : "Sin fechas configuradas") + '</div>';
+        if (alerts.length) {
+          summary += '<div class="fixed-alerts">' + alerts.map(function(a) {
+            return '<span class="mini-alert-pill ' + (a.days <= 3 ? "urgent" : "") + '">' + esc(a.type) + ' · ' + esc(daysLabel(a.days).toLowerCase()) + '</span>';
+          }).join("") + '</div>';
+        }
+      }
+      return '<div class="card fixed-card">' +
+        '<button type="button" class="fixed-head" aria-expanded="' + open + '" onclick="toggleFixed(' + open + ')">' +
+          '<span class="fixed-head-title">Datos fijos anuales y avisos' +
+            (open && alerts.length ? ' <span class="badge-days ' + (alerts[0].days <= 3 ? "urgent" : "") + '">' + alerts.length + '</span>' : '') +
+          '</span>' +
+          '<svg class="fixed-chev' + (open ? ' open' : '') + '" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+        '</button>' +
+        (open ? '<div class="fixed-body">' + rowsHtml + '</div>' : summary) +
+      '</div>';
+    }
+
     function openDetail(vehicleId) {
       navPush({ view: "detail", vehicleId: vehicleId });
       state.selectedVehicleId = vehicleId;
       state.categoryFilter = "Todas";
       state.yearFilter = "Todos";
+      state.fixedOpen = null;
       state.searchQuery = "";
       state.expenseLimit = EXPENSE_PAGE_SIZE;
       state.view = "detail";
@@ -1962,12 +2008,11 @@
             '</div>' +
           '</div>' +
 
-          '<div class="section-label">Datos fijos anuales y avisos</div>' +
-          '<div class="card">' +
-            renderFixedItem("Seguro anual", v.seguro_importe, v.seguro_fecha, parseInt(v.seguro_aviso, 10), true, "seguro") +
-            renderFixedItem("Impuesto circulaci\u00f3n", v.impuesto_importe, v.impuesto_fecha, parseInt(v.impuesto_aviso, 10), true, "impuesto") +
-            renderFixedItem("Pr\u00f3xima ITV", 0, v.itv_fecha, parseInt(v.itv_aviso, 10), false, "itv") +
-          '</div>' +
+          renderFixedSection(v, [
+            renderFixedItem("Seguro anual", v.seguro_importe, v.seguro_fecha, parseInt(v.seguro_aviso, 10), true, "seguro"),
+            renderFixedItem("Impuesto circulaci\u00f3n", v.impuesto_importe, v.impuesto_fecha, parseInt(v.impuesto_aviso, 10), true, "impuesto"),
+            renderFixedItem("Pr\u00f3xima ITV", 0, v.itv_fecha, parseInt(v.itv_aviso, 10), false, "itv")
+          ].join("")) +
 
           '<div style="display:flex; justify-content:space-between; align-items:center; margin:18px 0 8px;">' +
             '<div class="section-label" style="margin:0 0 0 6px;">Historial de gastos (' + allExp.length + ')</div>' +
