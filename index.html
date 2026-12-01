@@ -688,7 +688,7 @@
     .fixed-tile-top { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-sec); margin-bottom: 4px; }
     .fixed-tile-top svg { width: 15px; height: 15px; flex-shrink: 0; }
     .fixed-tile-date { font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; }
-    .fixed-tile-sub { font-size: 11px; font-weight: 700; margin-top: 3px; }
+    .fixed-tile-sub { font-size: 11px; font-weight: 700; margin-top: 3px; line-height: 1.25; }
     .fixed-tile.warn { background: #FFF4E5; }
     .fixed-tile.warn .fixed-tile-sub, .fixed-tile.warn .fixed-tile-date { color: #B25E00; }
     .fixed-tile.urgent { background: #FFEBEB; }
@@ -700,6 +700,7 @@
       .fixed-tile.urgent { background: rgba(255, 69, 58, 0.2); }
       .fixed-tile.urgent .fixed-tile-sub, .fixed-tile.urgent .fixed-tile-date { color: #FF6961; }
     }
+  .fixed-amount { white-space: nowrap; flex-shrink: 0; margin-left: 8px; }
   </style>
 </head>
 <body>
@@ -731,6 +732,7 @@
       categoryFilter: "Todas",
       yearFilter: "Todos",
       fixedOpen: null,
+      renewConfirm: null,
       searchQuery: "",
       expenseLimit: 20,
       vehicleDraft: null,
@@ -832,7 +834,7 @@
     function daysLabel(days) {
       if (days < 0) {
         var n = Math.abs(days);
-        return "Vencida hace " + n + (n === 1 ? " d\u00eda" : " d\u00edas");
+        return "Venci\u00f3 hace " + n + (n === 1 ? " d\u00eda" : " d\u00edas");
       }
       if (days === 0) return "\u00a1Hoy!";
       if (days === 1) return "Ma\u00f1ana";
@@ -913,7 +915,7 @@
         var c = checks[j];
         var leadVal = isNaN(c.lead) ? 15 : c.lead;
         if (c.date && leadVal >= 0) {
-          var days = c.annual ? getDaysUntilAnnual(c.date) : getDaysUntil(c.date);
+          var days = getDaysUntil(c.date);
           if (days !== null && days <= leadVal) {
             alerts.push({
               vehicleId: v.id,
@@ -967,9 +969,9 @@
       var day = parseInt(parts[2], 10);
       var now = new Date();
       var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      var target = new Date(annual ? now.getFullYear() : year, month, day);
-      if (annual && target < today) {
-        target = new Date(now.getFullYear() + 1, month, day);
+      var target = new Date(year, month, day);
+      if (annual) {
+        while (target < today) { target = new Date(target.getFullYear() + 1, month, day); }
       }
       function ymd(d) {
         return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
@@ -1884,6 +1886,73 @@
       '</div>';
     }
 
+    function nextRenewalDate(dateStr) {
+      var p = dateStr.split("-");
+      var y = parseInt(p[0], 10), m = parseInt(p[1], 10) - 1, d = parseInt(p[2], 10);
+      var now = new Date();
+      var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      function build(yy) {
+        var last = new Date(yy, m + 1, 0).getDate();
+        return new Date(yy, m, Math.min(d, last));
+      }
+      y += 1;
+      var t = build(y);
+      while (t < today) { y += 1; t = build(y); }
+      return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
+    }
+
+    function askRenew(vehicleId, kind) {
+      state.renewConfirm = { vehicleId: vehicleId, kind: kind };
+      render();
+    }
+
+    function cancelRenew() {
+      state.renewConfirm = null;
+      render();
+    }
+
+    async function performRenew() {
+      var rc = state.renewConfirm;
+      if (!rc || state.saving) return;
+      var v = state.vehicles.find(function(x) { return x.id === rc.vehicleId; });
+      var field = rc.kind === "seguro" ? "seguro_fecha" : "impuesto_fecha";
+      if (!v || !v[field]) { state.renewConfirm = null; render(); return; }
+      var newDate = nextRenewalDate(v[field]);
+      state.saving = true;
+      render();
+      try {
+        var upd = {};
+        upd[field] = newDate;
+        var res = await sb.from("vehiculos").update(upd).eq("id", v.id).select();
+        if (res.error) throw res.error;
+        v[field] = newDate;
+        state.renewConfirm = null;
+      } catch (err) {
+        alert("No se pudo marcar como renovado: " + (err.message || err));
+      } finally {
+        state.saving = false;
+        render();
+      }
+    }
+
+    function renderRenewConfirm() {
+      var rc = state.renewConfirm;
+      var v = rc && state.vehicles.find(function(x) { return x.id === rc.vehicleId; });
+      if (!v) return "";
+      var field = rc.kind === "seguro" ? "seguro_fecha" : "impuesto_fecha";
+      if (!v[field]) return "";
+      var what = rc.kind === "seguro" ? "del seguro" : "del impuesto de circulaci\u00f3n";
+      var dis = state.saving ? " disabled" : "";
+      return '<div class="sheet-overlay" style="z-index:95;" onclick="cancelRenew()">' +
+        '<div class="sheet" onclick="event.stopPropagation()">' +
+          '<div class="sheet-title">\u00bfMarcar como renovado?</div>' +
+          '<div class="sheet-msg">' + esc(v.nombre) + ': el vencimiento ' + what + ' pasar\u00e1 del ' + formatDateES(v[field]) + ' al ' + formatDateES(nextRenewalDate(v[field])) + '.</div>' +
+          '<button type="button" class="btn-primary"' + dis + ' onclick="performRenew()">Confirmar</button>' +
+          '<button type="button" class="sheet-close" onclick="cancelRenew()">Cancelar</button>' +
+        '</div>' +
+      '</div>';
+    }
+
     function toggleFixed(currentlyOpen) {
       state.fixedOpen = !currentlyOpen;
       render();
@@ -1901,7 +1970,7 @@
           if (p.length !== 3) return;
           var al = alerts.filter(function(x) { return x.type === it[0]; })[0];
           var cls = al ? (al.days <= 3 ? " urgent" : " warn") : "";
-          var dateTxt = it[3] ? p[2] + "/" + p[1] : p[2] + "/" + p[1] + "/" + p[0];
+          var dateTxt = p[2] + "/" + p[1] + "/" + p[0];
           tiles.push('<div class="fixed-tile' + cls + '">' +
             '<div class="fixed-tile-top">' + fixedIcon(it[1]) + '<span>' + it[0] + '</span></div>' +
             '<div class="fixed-tile-date">' + dateTxt + '</div>' +
@@ -1971,7 +2040,7 @@
 
       function renderFixedItem(label, amount, dateStr, leadDays, showAmount, kind) {
         var annual = kind !== "itv";
-        var days = annual ? getDaysUntilAnnual(dateStr) : getDaysUntil(dateStr);
+        var days = getDaysUntil(dateStr);
         var leadVal = isNaN(leadDays) ? 15 : leadDays;
         var badge = "";
         if (dateStr && days !== null && leadVal >= 0 && days <= leadVal) {
@@ -1981,16 +2050,20 @@
         var calBtn = dateStr
           ? '<button type="button" class="cal-btn" onclick="downloadICSFor(\'' + v.id + '\', \'' + kind + '\')">+ Calendario iPhone</button>'
           : '';
+        var renewBtn = (annual && badge)
+          ? '<button type="button" class="cal-btn" onclick="askRenew(\'' + v.id + '\', \'' + kind + '\')">Marcar como renovado</button>'
+          : '';
         return '' +
           '<div class="fixed-row">' +
             '<div class="fixed-top">' +
-              '<span class="fixed-name" style="display:inline-flex; align-items:center; gap:8px;">' + fixedIcon(kind) + esc(label) + badge + '</span>' +
+              '<span class="fixed-name" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px 8px;">' + fixedIcon(kind) + esc(label) + badge + '</span>' +
               (showAmount ? '<span class="fixed-amount">' + formatMoney(amount) + '</span>' : '') +
             '</div>' +
             '<div class="fixed-meta">' +
-              '<span>' + (annual ? "Fecha anual" : "Vence") + ': <b>' + formatDateES(dateStr) + '</b></span>' +
+              '<span>' + "Vence" + ': <b>' + formatDateES(dateStr) + '</b></span>' +
               calBtn +
             '</div>' +
+            (renewBtn ? '<div style="margin-top:10px;">' + renewBtn + '</div>' : '') +
           '</div>';
       }
 
@@ -2125,12 +2198,13 @@
     window.addEventListener("popstate", function(e) {
       if (!state.session) return;
       var st = e.state || { view: "list" };
-      if (state.viewer || state.pushPanel || state.vehicleMenuId || state.confirmDeleteId) {
+      if (state.viewer || state.pushPanel || state.vehicleMenuId || state.confirmDeleteId || state.renewConfirm) {
         state.viewer = null;
         state.zoomed = false;
         state.pushPanel = false;
         state.vehicleMenuId = null;
         state.confirmDeleteId = null;
+        state.renewConfirm = null;
         history.forward();
         render();
         return;
@@ -2205,7 +2279,7 @@
                 '<input name="seguro_importe" type="text" inputmode="decimal" class="form-input" placeholder="0.00" value="' + esc(d.seguro_importe || "") + '">' +
               '</div>' +
               '<div class="form-group">' +
-                '<label class="form-label">Fecha de renovaci\u00f3n</label>' +
+                '<label class="form-label">Pr\u00f3xima renovaci\u00f3n</label>' +
                 '<input name="seguro_fecha" type="date" class="form-input" value="' + esc(d.seguro_fecha || "") + '">' +
               '</div>' +
               '<div class="form-group" style="margin-bottom:0;">' +
@@ -2221,7 +2295,7 @@
                 '<input name="impuesto_importe" type="text" inputmode="decimal" class="form-input" placeholder="0.00" value="' + esc(d.impuesto_importe || "") + '">' +
               '</div>' +
               '<div class="form-group">' +
-                '<label class="form-label">Fecha anual de pago</label>' +
+                '<label class="form-label">Pr\u00f3ximo pago</label>' +
                 '<input name="impuesto_fecha" type="date" class="form-input" value="' + esc(d.impuesto_fecha || "") + '">' +
               '</div>' +
               '<div class="form-group" style="margin-bottom:0;">' +
@@ -2380,7 +2454,7 @@
           return;
         }
       }
-      root.innerHTML = screen + renderViewerModal() + renderPushPanel() + renderVehicleMenu() + renderDeleteConfirm();
+      root.innerHTML = screen + renderViewerModal() + renderPushPanel() + renderVehicleMenu() + renderDeleteConfirm() + renderRenewConfirm();
     }
 
     async function initApp() {
