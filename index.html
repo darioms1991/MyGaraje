@@ -1514,6 +1514,12 @@
         : "Las notificaciones están bloqueadas. Toca el candado junto a la dirección (o el menú ⋮ → Información del sitio), entra en Permisos y permite las notificaciones.";
     }
 
+    function pushNotAskedText() {
+      return isIOS()
+        ? "No se ha concedido el permiso. Vuelve a pulsar Activar avisos y elige Permitir."
+        : "Chrome no ha concedido el permiso: el aviso no ha llegado a aparecer o se ha cerrado. Act\u00edvalo a mano: toca el candado junto a la direcci\u00f3n (o el men\u00fa \u22ee \u2192 Informaci\u00f3n del sitio), entra en Permisos \u2192 Notificaciones y elige Permitir. Despu\u00e9s recarga la app y vuelve a pulsar Activar avisos. Si Notificaciones aparece desactivado o no te deja cambiarlo, activa antes las notificaciones de Chrome en Ajustes de Android \u2192 Aplicaciones \u2192 Chrome \u2192 Notificaciones.";
+    }
+
     function withTimeout(promise, ms, label) {
       return new Promise(function(resolve, reject) {
         var timer = setTimeout(function() { reject(new Error("Tiempo agotado en el paso: " + label)); }, ms);
@@ -1541,10 +1547,11 @@
       state.pushBusy = true;
       var warn = "";
       try {
+        var permPromise = Notification.requestPermission();
         setPushStep("Pidiendo permiso...");
-        var perm = await Notification.requestPermission();
+        var perm = await permPromise;
         if (perm !== "granted") {
-          warn = perm === "denied" ? pushBlockedText() : "No se ha concedido el permiso. Vuelve a pulsar Activar avisos y elige Permitir.";
+          warn = perm === "denied" ? pushBlockedText() : pushNotAskedText();
           return;
         }
         setPushStep("Preparando el servicio de avisos...");
