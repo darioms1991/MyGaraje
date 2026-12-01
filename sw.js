@@ -9,7 +9,7 @@ self.addEventListener("push", function(event) {
   event.waitUntil(self.registration.showNotification(data.title || "Mi Garaje", {
     body: data.body || "Tienes un vencimiento próximo.",
     icon: "icon-192.png",
-    badge: "icon-192.png",
+    badge: "badge-96.png",
     tag: data.tag,
     data: { url: data.url || "./" }
   }));

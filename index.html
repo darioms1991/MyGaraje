@@ -1472,6 +1472,11 @@
       return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
     }
 
+    function isIOS() {
+      var ua = navigator.userAgent || "";
+      return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    }
+
     function isStandalone() {
       return window.navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
     }
@@ -1485,7 +1490,7 @@
     }
 
     async function refreshPushState() {
-      var p = { supported: pushSupported(), standalone: isStandalone(), permission: "default", subscribed: false };
+      var p = { supported: pushSupported(), ready: isStandalone() || !isIOS(), permission: "default", subscribed: false };
       try {
         if (p.supported) {
           p.permission = Notification.permission;
@@ -1523,7 +1528,7 @@
           user_agent: (navigator.userAgent || "").slice(0, 200)
         }, { onConflict: "user_id,endpoint" });
         if (res.error) throw res.error;
-        await reg.showNotification("Avisos activados", { body: "Te avisaremos de los vencimientos en este dispositivo.", icon: "icon-192.png", badge: "icon-192.png" });
+        await reg.showNotification("Avisos activados", { body: "Te avisaremos de los vencimientos en este dispositivo.", icon: "icon-192.png", badge: "badge-96.png" });
       } catch (err) {
         alert("No se pudieron activar los avisos: " + (err.message || err));
       } finally {
@@ -1624,7 +1629,7 @@
 
     function renderBellButton() {
       var p = state.push;
-      var on = Boolean(p && p.supported && p.standalone && p.subscribed && p.permission === "granted");
+      var on = Boolean(p && p.supported && p.ready && p.subscribed && p.permission === "granted");
       var off = !p || !p.supported || p.permission === "denied";
       var paths = off
         ? '<path d="M13.73 21a2 2 0 01-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0118 8"/><path d="M6.26 6.26A5.86 5.86 0 006 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 00-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/>'
@@ -1642,10 +1647,12 @@
       var btn = "";
       if (!p.supported) {
         msg = "Este navegador no admite notificaciones.";
-      } else if (!p.standalone) {
+      } else if (!p.ready) {
         msg = "Para recibir avisos en el m\u00f3vil, abre la app desde el icono de la pantalla de inicio.";
       } else if (p.permission === "denied") {
-        msg = "Las notificaciones est\u00e1n bloqueadas. Act\u00edvalas en Ajustes \u2192 Notificaciones \u2192 Mi Garaje.";
+        msg = isIOS()
+          ? "Las notificaciones est\u00e1n bloqueadas. Act\u00edvalas en Ajustes \u2192 Notificaciones \u2192 Mi Garaje."
+          : "Las notificaciones est\u00e1n bloqueadas. Toca el candado junto a la direcci\u00f3n (o el men\u00fa \u22ee \u2192 Informaci\u00f3n del sitio), entra en Permisos y permite las notificaciones.";
       } else if (p.subscribed && p.permission === "granted") {
         msg = "Avisos activados en este dispositivo.";
         btn = '<button type="button" class="btn-secondary"' + dis + ' onclick="disablePush()">Desactivar avisos</button>';
