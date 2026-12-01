@@ -683,9 +683,23 @@
     .fixed-chev { color: var(--text-sec); transition: transform 0.2s ease; flex-shrink: 0; }
     .fixed-chev.open { transform: rotate(180deg); }
     .fixed-body { padding: 0 16px 16px; }
-    .fixed-summary { padding: 0 16px 14px; font-size: 14px; color: var(--text); }
-    .fixed-alerts { padding: 0 16px 14px; display: flex; flex-wrap: wrap; gap: 6px; }
-    .fixed-summary + .fixed-alerts { margin-top: -6px; }
+  .fixed-tiles { display: flex; gap: 8px; padding: 0 12px 12px; }
+    .fixed-tile { flex: 1 1 0; min-width: 0; background: var(--input-bg); border-radius: 12px; padding: 10px; }
+    .fixed-tile-top { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-sec); margin-bottom: 4px; }
+    .fixed-tile-top svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .fixed-tile-date { font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; }
+    .fixed-tile-sub { font-size: 11px; font-weight: 700; margin-top: 3px; }
+    .fixed-tile.warn { background: #FFF4E5; }
+    .fixed-tile.warn .fixed-tile-sub, .fixed-tile.warn .fixed-tile-date { color: #B25E00; }
+    .fixed-tile.urgent { background: #FFEBEB; }
+    .fixed-tile.urgent .fixed-tile-sub, .fixed-tile.urgent .fixed-tile-date { color: #C91C13; }
+    .fixed-empty { padding: 0 16px 14px; font-size: 14px; color: var(--text-sec); }
+    @media (prefers-color-scheme: dark) {
+      .fixed-tile.warn { background: rgba(255, 159, 10, 0.18); }
+      .fixed-tile.warn .fixed-tile-sub, .fixed-tile.warn .fixed-tile-date { color: #FFB340; }
+      .fixed-tile.urgent { background: rgba(255, 69, 58, 0.2); }
+      .fixed-tile.urgent .fixed-tile-sub, .fixed-tile.urgent .fixed-tile-date { color: #FF6961; }
+    }
   </style>
 </head>
 <body>
@@ -1880,19 +1894,23 @@
       var open = state.fixedOpen === null ? alerts.length > 0 : state.fixedOpen;
       var summary = "";
       if (!open) {
-        var parts = [];
-        [["Seguro", v.seguro_fecha, true], ["Impuesto", v.impuesto_fecha, true], ["ITV", v.itv_fecha, false]].forEach(function(it) {
-          if (!it[1]) return;
-          var p = it[1].split("-");
+        var tiles = [];
+        [["Seguro", "seguro", v.seguro_fecha, true], ["Impuesto", "impuesto", v.impuesto_fecha, true], ["ITV", "itv", v.itv_fecha, false]].forEach(function(it) {
+          if (!it[2]) return;
+          var p = it[2].split("-");
           if (p.length !== 3) return;
-          parts.push(it[0] + " " + (it[2] ? p[2] + "/" + p[1] : p[2] + "/" + p[1] + "/" + p[0]));
+          var al = alerts.filter(function(x) { return x.type === it[0]; })[0];
+          var cls = al ? (al.days <= 3 ? " urgent" : " warn") : "";
+          var dateTxt = it[3] ? p[2] + "/" + p[1] : p[2] + "/" + p[1] + "/" + p[0];
+          tiles.push('<div class="fixed-tile' + cls + '">' +
+            '<div class="fixed-tile-top">' + fixedIcon(it[1]) + '<span>' + it[0] + '</span></div>' +
+            '<div class="fixed-tile-date">' + dateTxt + '</div>' +
+            (al ? '<div class="fixed-tile-sub">' + esc(daysLabel(al.days)) + '</div>' : '') +
+          '</div>');
         });
-        summary = '<div class="fixed-summary">' + (parts.length ? esc(parts.join(" · ")) : "Sin fechas configuradas") + '</div>';
-        if (alerts.length) {
-          summary += '<div class="fixed-alerts">' + alerts.map(function(a) {
-            return '<span class="mini-alert-pill ' + (a.days <= 3 ? "urgent" : "") + '">' + esc(a.type) + ' · ' + esc(daysLabel(a.days).toLowerCase()) + '</span>';
-          }).join("") + '</div>';
-        }
+        summary = tiles.length
+          ? '<div class="fixed-tiles">' + tiles.join("") + '</div>'
+          : '<div class="fixed-empty">Sin fechas configuradas</div>';
       }
       return '<div class="card fixed-card">' +
         '<button type="button" class="fixed-head" aria-expanded="' + open + '" onclick="toggleFixed(' + open + ')">' +
