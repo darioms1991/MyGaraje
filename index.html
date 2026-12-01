@@ -685,7 +685,7 @@
     var SUPABASE_URL = "https://vjctsioanntwucbzeuww.supabase.co";
     var SUPABASE_ANON_KEY = "sb_publishable_mea3eVUQI8-AnAWXVdxjOQ_5KwoTNWb";
     var BUCKET_NAME = "garaje-archivos";
-    var VAPID_PUBLIC_KEY = "BLG6D9egYv3EZwmNv8jQRfDSxPSOTwQb4aV303BKX4QsjzyJq0p_-Qh688j1iSAzmK61ET1G_saRBgnLyRbbau0";
+    var VAPID_PUBLIC_KEY = "PEGA_AQUI_TU_CLAVE_PUBLICA";
 
     var sb = null;
     var state = {
@@ -1138,6 +1138,11 @@
     }
 
     function openVehicleForm(vehicleId) {
+      navPush({ view: "vehicleForm", vehicleId: state.selectedVehicleId, editingVehicleId: vehicleId || null });
+      initVehicleForm(vehicleId);
+    }
+
+    function initVehicleForm(vehicleId) {
       state.editingVehicleId = vehicleId || null;
       state.tempPhotoFile = null;
       if (vehicleId) {
@@ -1241,7 +1246,7 @@
         state.vehicleDraft = null;
         await loadUserData();
         state.selectedVehicleId = targetId;
-        state.view = "detail";
+        finishToDetail(targetId);
       } catch (err) {
         alert("Error al guardar el veh\u00edculo: " + (err.message || err));
       } finally {
@@ -1271,8 +1276,7 @@
         if (res.error) throw res.error;
         await removeStoredFiles(files);
         await loadUserData();
-        state.selectedVehicleId = null;
-        state.view = "list";
+        finishToList();
       } catch (err) {
         alert("Error al eliminar: " + (err.message || err));
       } finally {
@@ -1282,6 +1286,11 @@
     }
 
     function openExpenseForm(expenseId) {
+      navPush({ view: "expenseForm", vehicleId: state.selectedVehicleId, editingExpenseId: expenseId || null });
+      initExpenseForm(expenseId);
+    }
+
+    function initExpenseForm(expenseId) {
       state.editingExpenseId = expenseId || null;
       state.expenseDraft = null;
       state.tempInvoiceFile = null;
@@ -1378,7 +1387,7 @@
         if (existing && existing.factura_url && existing.factura_url !== facturaUrl) await removeStoredFiles([existing.factura_url]);
         state.expenseDraft = null;
         await loadUserData();
-        state.view = "detail";
+        finishToDetail(state.selectedVehicleId);
       } catch (err) {
         alert("Error al guardar el gasto: " + (err.message || err));
       } finally {
@@ -1397,7 +1406,7 @@
         if (res.error) throw res.error;
         if (old && old.factura_url) await removeStoredFiles([old.factura_url]);
         await loadUserData();
-        state.view = "detail";
+        finishToDetail(state.selectedVehicleId);
       } catch (err) {
         alert("Error al eliminar gasto: " + (err.message || err));
       } finally {
@@ -1848,6 +1857,7 @@
     }
 
     function openDetail(vehicleId) {
+      navPush({ view: "detail", vehicleId: vehicleId });
       state.selectedVehicleId = vehicleId;
       state.categoryFilter = "Todas";
       state.yearFilter = "Todos";
@@ -2010,10 +2020,74 @@
       return html;
     }
 
-    function goBackToList() {
+    function navPush(entry) {
+      entry.from = state.view;
+      try { history.pushState(entry, ""); } catch (e) {}
+    }
+
+    function navBack() {
+      if (history.state && history.state.view && history.state.view !== "list") {
+        history.back();
+        return;
+      }
       state.view = "list";
       render();
     }
+
+    function goBackToList() {
+      navBack();
+    }
+
+    function finishToDetail(id) {
+      state.selectedVehicleId = id;
+      state.view = "detail";
+      var st = history.state || {};
+      if (st.from === "detail" && (st.view === "vehicleForm" || st.view === "expenseForm")) {
+        history.back();
+      } else {
+        try { history.replaceState({ view: "detail", vehicleId: id, from: "list" }, ""); } catch (e) {}
+      }
+    }
+
+    function finishToList() {
+      state.selectedVehicleId = null;
+      state.view = "list";
+      try { history.replaceState({ view: "list" }, ""); } catch (e) {}
+    }
+
+    window.addEventListener("popstate", function(e) {
+      if (!state.session) return;
+      var st = e.state || { view: "list" };
+      if (state.viewer || state.pushPanel || state.vehicleMenuId || state.confirmDeleteId) {
+        state.viewer = null;
+        state.zoomed = false;
+        state.pushPanel = false;
+        state.vehicleMenuId = null;
+        state.confirmDeleteId = null;
+        history.forward();
+        render();
+        return;
+      }
+      var same = st.view === state.view && (st.view === "list" || (
+        st.vehicleId === state.selectedVehicleId &&
+        (st.view !== "vehicleForm" || (st.editingVehicleId || null) === (state.editingVehicleId || null)) &&
+        (st.view !== "expenseForm" || (st.editingExpenseId || null) === (state.editingExpenseId || null))));
+      if (same) { render(); return; }
+      if (st.view === "detail") {
+        state.selectedVehicleId = st.vehicleId;
+        state.view = "detail";
+        render();
+      } else if (st.view === "vehicleForm") {
+        state.selectedVehicleId = st.vehicleId;
+        initVehicleForm(st.editingVehicleId);
+      } else if (st.view === "expenseForm") {
+        state.selectedVehicleId = st.vehicleId;
+        initExpenseForm(st.editingExpenseId);
+      } else {
+        state.view = "list";
+        render();
+      }
+    });
 
     function renderReminderSelect(name, selectedVal) {
       var val = (selectedVal !== null && selectedVal !== undefined && !isNaN(selectedVal)) ? Number(selectedVal) : 15;
@@ -2036,7 +2110,7 @@
 
       return '' +
         '<div class="navbar"><div class="navbar-inner">' +
-          '<button class="nav-btn" onclick="' + (isEdit ? "openDetail('" + state.editingVehicleId + "')" : "goBackToList()") + '">Cancelar</button>' +
+          '<button class="nav-btn" onclick="' + "navBack()" + '">Cancelar</button>' +
           '<div class="nav-title">' + (isEdit ? "Editar veh\u00edculo" : "Nuevo veh\u00edculo") + '</div>' +
           '<div style="min-width:72px;"></div>' +
         '</div></div>' +
@@ -2144,7 +2218,7 @@
 
       return '' +
         '<div class="navbar"><div class="navbar-inner">' +
-          '<button class="nav-btn" onclick="openDetail(\'' + state.selectedVehicleId + '\')">Cancelar</button>' +
+          '<button class="nav-btn" onclick="navBack()">Cancelar</button>' +
           '<div class="nav-title">' + (exp ? "Editar gasto" : "Nuevo gasto") + '</div>' +
           '<div style="min-width:72px;"></div>' +
         '</div></div>' +
@@ -2243,6 +2317,7 @@
     }
 
     async function initApp() {
+      try { history.replaceState({ view: "list" }, ""); } catch (e) {}
       if (SUPABASE_URL && SUPABASE_URL.indexOf("http") === 0 && SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.indexOf("PEGA_AQUI") === -1) {
         sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
         var res = await sb.auth.getSession();
