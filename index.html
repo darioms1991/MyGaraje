@@ -701,6 +701,7 @@
       .fixed-tile.urgent .fixed-tile-sub, .fixed-tile.urgent .fixed-tile-date { color: #FF6961; }
     }
   .fixed-amount { white-space: nowrap; flex-shrink: 0; margin-left: 8px; }
+  .push-diag { font-size: 11px; color: var(--text-sec); margin-top: 12px; line-height: 1.4; }
   </style>
 </head>
 <body>
@@ -732,6 +733,7 @@
       categoryFilter: "Todas",
       yearFilter: "Todos",
       fixedOpen: null,
+      pushStep: "",
       renewConfirm: null,
       searchQuery: "",
       expenseLimit: 20,
@@ -1490,12 +1492,14 @@
     }
 
     async function refreshPushState() {
-      var p = { supported: pushSupported(), ready: isStandalone() || !isIOS(), permission: "default", subscribed: false };
+      var p = { supported: pushSupported(), ready: isStandalone() || !isIOS(), permission: "default", subscribed: false, sw: "n/d" };
       try {
         if (p.supported) {
           p.permission = Notification.permission;
           var reg = await navigator.serviceWorker.getRegistration();
+          p.sw = "no registrado";
           if (reg) {
+            p.sw = reg.active ? "activo" : (reg.waiting ? "en espera" : (reg.installing ? "instalando" : "sin activar"));
             var sub = await reg.pushManager.getSubscription();
             p.subscribed = Boolean(sub);
           }
@@ -1504,37 +1508,92 @@
       state.push = p;
     }
 
+    function pushBlockedText() {
+      return isIOS()
+        ? "Las notificaciones están bloqueadas. Actívalas en Ajustes → Notificaciones → Mi Garaje."
+        : "Las notificaciones están bloqueadas. Toca el candado junto a la dirección (o el menú ⋮ → Información del sitio), entra en Permisos y permite las notificaciones.";
+    }
+
+    function withTimeout(promise, ms, label) {
+      return new Promise(function(resolve, reject) {
+        var timer = setTimeout(function() { reject(new Error("Tiempo agotado en el paso: " + label)); }, ms);
+        Promise.resolve(promise).then(function(v) { clearTimeout(timer); resolve(v); }, function(e) { clearTimeout(timer); reject(e); });
+      });
+    }
+
+    function setPushStep(text) {
+      state.pushStep = text;
+      if (state.pushPanel) render();
+    }
+
+    async function getReadyRegistration() {
+      var reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) reg = await navigator.serviceWorker.register("sw.js");
+      return await navigator.serviceWorker.ready;
+    }
+
     async function enablePush() {
       if (state.pushBusy) return;
       if (!VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY.indexOf("PEGA_AQUI") === 0) {
-        alert("Falta la clave p\u00fablica de avisos (VAPID_PUBLIC_KEY) en el c\u00f3digo.");
+        alert("Falta la clave pública de avisos (VAPID_PUBLIC_KEY) en el código.");
         return;
       }
       state.pushBusy = true;
+      var warn = "";
       try {
+        setPushStep("Pidiendo permiso...");
         var perm = await Notification.requestPermission();
-        if (perm !== "granted") return;
-        var reg = await navigator.serviceWorker.ready;
+        if (perm !== "granted") {
+          warn = perm === "denied" ? pushBlockedText() : "No se ha concedido el permiso. Vuelve a pulsar Activar avisos y elige Permitir.";
+          return;
+        }
+        setPushStep("Preparando el servicio de avisos...");
+        var reg = await withTimeout(getReadyRegistration(), 15000, "servicio de avisos de la app (service worker)");
         var sub = await reg.pushManager.getSubscription();
         if (!sub) {
-          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
+          setPushStep("Registrando este dispositivo...");
+          sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) }), 20000, "registro con el servicio de notificaciones del navegador");
         }
+        setPushStep("Guardando en tu cuenta...");
         var j = sub.toJSON();
-        var res = await sb.from("push_suscripciones").upsert({
+        var res = await withTimeout(sb.from("push_suscripciones").upsert({
           user_id: state.session.user.id,
           endpoint: j.endpoint,
           p256dh: j.keys.p256dh,
           auth: j.keys.auth,
           user_agent: (navigator.userAgent || "").slice(0, 200)
-        }, { onConflict: "user_id,endpoint" });
+        }, { onConflict: "user_id,endpoint" }), 15000, "guardado en tu cuenta");
         if (res.error) throw res.error;
-        await reg.showNotification("Avisos activados", { body: "Te avisaremos de los vencimientos en este dispositivo.", icon: "icon-192.png", badge: "badge-96.png" });
+        setPushStep("Enviando la confirmación...");
+        var shown = false;
+        var lastErr = null;
+        for (var attempt = 0; attempt < 3 && !shown; attempt++) {
+          try {
+            if (attempt > 0) await new Promise(function(r) { setTimeout(r, attempt === 1 ? 700 : 1500); });
+            await reg.showNotification("Avisos activados", { body: "Te avisaremos de los vencimientos en este dispositivo.", icon: "icon-192.png", badge: "badge-96.png" });
+            shown = true;
+          } catch (e) { lastErr = e; }
+        }
+        if (!shown) {
+          var detail = " (permiso del navegador: " + Notification.permission + "; detalle: " + ((lastErr && lastErr.message) || lastErr) + ")";
+          if (Notification.permission === "granted") {
+            warn = "Los avisos quedan registrados en este dispositivo, pero el sistema no ha dejado mostrar la notificación de confirmación" + detail + ". Si no te llegan avisos, comprueba que las notificaciones de Mi Garaje estén permitidas en los ajustes de Android.";
+          } else {
+            try {
+              await sb.from("push_suscripciones").delete().eq("endpoint", j.endpoint);
+              await sub.unsubscribe();
+            } catch (e2) { console.warn("Limpieza de suscripción:", e2); }
+            warn = "Android no ha concedido el permiso de notificaciones" + detail + ". Permítelas en Ajustes → Apps → Mi Garaje → Notificaciones (y en Chrome → Ajustes del sitio) y vuelve a pulsar Activar avisos.";
+          }
+        }
       } catch (err) {
-        alert("No se pudieron activar los avisos: " + (err.message || err));
+        warn = "No se pudieron activar los avisos: " + (err.message || err);
       } finally {
         state.pushBusy = false;
+        state.pushStep = "";
         await refreshPushState();
         render();
+        if (warn) alert(warn);
       }
     }
 
@@ -1622,7 +1681,8 @@
       '</div>';
     }
 
-    function togglePushPanel(open) {
+    async function togglePushPanel(open) {
+      if (open) await refreshPushState();
       state.pushPanel = open;
       render();
     }
@@ -1650,21 +1710,22 @@
       } else if (!p.ready) {
         msg = "Para recibir avisos en el m\u00f3vil, abre la app desde el icono de la pantalla de inicio.";
       } else if (p.permission === "denied") {
-        msg = isIOS()
-          ? "Las notificaciones est\u00e1n bloqueadas. Act\u00edvalas en Ajustes \u2192 Notificaciones \u2192 Mi Garaje."
-          : "Las notificaciones est\u00e1n bloqueadas. Toca el candado junto a la direcci\u00f3n (o el men\u00fa \u22ee \u2192 Informaci\u00f3n del sitio), entra en Permisos y permite las notificaciones.";
+        msg = pushBlockedText();
       } else if (p.subscribed && p.permission === "granted") {
         msg = "Avisos activados en este dispositivo.";
         btn = '<button type="button" class="btn-secondary"' + dis + ' onclick="disablePush()">Desactivar avisos</button>';
       } else {
         msg = "Activa las notificaciones para que te avisemos de seguro, impuesto e ITV aunque la app est\u00e9 cerrada.";
-        btn = '<button type="button" class="btn-primary"' + dis + ' onclick="enablePush()">Activar avisos</button>';
+        btn = '<button type="button" class="btn-primary"' + dis + ' onclick="enablePush()">' + (state.pushBusy ? "Activando..." : "Activar avisos") + '</button>';
       }
+      if (state.pushBusy && state.pushStep) msg = esc(state.pushStep);
+      var diag = '<div class="push-diag">Permiso: ' + esc(p.permission || "?") + ' \u00b7 Service worker: ' + esc(p.sw || "?") + ' \u00b7 Suscripci\u00f3n: ' + (p.subscribed ? "s\u00ed" : "no") + '</div>';
       return '<div class="sheet-overlay" onclick="togglePushPanel(false)">' +
         '<div class="sheet" onclick="event.stopPropagation()">' +
           '<div class="sheet-title">Avisos en el m\u00f3vil</div>' +
           '<div class="sheet-msg">' + msg + '</div>' +
           btn +
+          diag +
           '<button type="button" class="sheet-close" onclick="togglePushPanel(false)">Cerrar</button>' +
         '</div>' +
       '</div>';
