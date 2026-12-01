@@ -673,6 +673,10 @@
   .vehicle-card { position: relative; }
     .vehicle-total { margin-right: 30px; }
     .dots-btn { position: absolute; top: 16px; right: 2px; width: 34px; height: 62px; background: none; border: none; color: var(--text-sec); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .filters-row .form-input, .filters-row .form-select { background: var(--card); border: 1px solid var(--border); -webkit-appearance: none; appearance: none; }
+    .filters-row .form-input:focus, .filters-row .form-select:focus { border-color: var(--blue); }
+    .filters-row .form-select { padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238E8E93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+    .filters-row input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
   </style>
 </head>
 <body>
@@ -1847,12 +1851,12 @@
         if (/^\d{4}$/.test(y)) years[y] = true;
       });
       if (state.yearFilter !== "Todos") years[state.yearFilter] = true;
-      var opts = '<option value="Todos">Todos los a\u00f1os</option>' + Object.keys(years).sort().reverse().map(function(y) {
+      var opts = '<option value="Todos">Todos</option>' + Object.keys(years).sort().reverse().map(function(y) {
         return '<option value="' + y + '"' + (state.yearFilter === y ? " selected" : "") + '>' + y + '</option>';
       }).join("");
-      return '<div style="display:flex; gap:8px; margin-bottom:10px;">' +
-        '<input id="exp-search" type="search" class="form-input" style="flex:1; min-width:0;" placeholder="Buscar por concepto o notas" value="' + esc(state.searchQuery) + '" oninput="onExpenseSearch(this)" autocomplete="off">' +
-        '<select class="form-select" style="width:auto; max-width:42%;" onchange="setYearFilter(this.value)">' + opts + '</select>' +
+      return '<div class="filters-row" style="display:flex; gap:8px; margin-bottom:10px;">' +
+        '<input id="exp-search" type="search" class="form-input" style="flex:1; min-width:0;" placeholder="Buscar gasto..." value="' + esc(state.searchQuery) + '" oninput="onExpenseSearch(this)" autocomplete="off">' +
+        '<select class="form-select" style="width:auto; flex-shrink:0; min-width:96px;" onchange="setYearFilter(this.value)">' + opts + '</select>' +
       '</div>';
     }
 
